@@ -7,6 +7,14 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "test": "npm start"
+    "test": "npm start",
+    "migrate:up": "dbmate up",
+    "migrate:down": "dbmate down",
+    "migrate:status": "dbmate status"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
   }
 }
