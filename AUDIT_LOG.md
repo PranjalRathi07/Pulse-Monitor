@@ -22,8 +22,8 @@
 
 ### Current Implementation Status
 - [x] **Step 1 — Database Schema & Migrations:** All 5 migrations applied to PostgreSQL.
-- [ ] **Step 2 — Stateful Authentication:** Implemented and mounted; `/register` still needs one parameter array fix on line 39 of `Server/src/routes/auth.routes.js` (`[(name, email, passwordHash)]` → `[name, email, passwordHash]`) before full testing.
-- [ ] **Step 3 — Monitors CRUD & Stats API:** Pending.
+- [x] **Step 2 — Stateful Authentication:** Implemented, fixed (`/register` parameter array), and mounted at `/api/auth` (`e162aef`).
+- [ ] **Step 3 — Monitors CRUD & Stats API:** In progress.
 - [ ] **Step 4 — Background Uptime Worker & Email Alerts:** Pending.
 - [ ] **Step 5 — React Dashboard UI:** Pending.
 
@@ -31,19 +31,19 @@
 
 ## 2. Change Log (Newest First)
 
+### [2026-12-03] — Auth Routes Fixed & Committed (`Manual` — commit `e162aef`)
+- **Summary:** Fixed parameter array in `POST /register` (`[name, email, passwordHash]`), mounted `/api/auth` in `Server/src/app.js`, and committed `AUDIT_LOG.md`.
+- **Files Changed:**
+  - `Server/src/routes/auth.routes.js` *(modified)*: Fixed line 39 query parameter array and finalized `/register`, `/login`, `/logout`, `/me`.
+  - `Server/src/app.js` *(modified)*: Mounted `authRoutes` at `/api/auth`.
+  - `AUDIT_LOG.md` *(committed)*
+
+---
+
 ### [2026-12-03] — Audit Log Created (`AI`)
 - **Summary:** Created `AUDIT_LOG.md` at repository root to document project architecture, current status, and all historical + future changes.
 - **Files Changed:**
   - `AUDIT_LOG.md` *(created)*
-
----
-
-### [2026-12-03] — Auth Routes Implemented & Mounted (`Manual` — uncommitted in working tree)
-- **Summary:** Implemented stateful auth endpoints (`/register`, `/login`, `/logout`, `/me`), mounted `/api/auth` in Express, and fixed `requireAuth.js` and `auth.validator.js`.
-- **Files Changed:**
-  - `Server/src/routes/auth.routes.js` *(modified)*: Added `POST /register`, `POST /login`, `POST /logout`, `GET /me` using `bcryptjs` (cost factor 12 with automatic per-user salt), `regenerateSession`, and `destroySession`.
-  - `Server/src/app.js` *(modified)*: Imported and mounted `authRoutes` at `/api/auth` after session middleware.
-- **Open Note:** `Server/src/routes/auth.routes.js` line 39 has `[(name, email, passwordHash)]` (comma expression inside array) instead of `[name, email, passwordHash]`; needs fixing before `/register` test.
 
 ---
 
