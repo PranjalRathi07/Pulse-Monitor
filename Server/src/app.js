@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import pool from "./config/db.js";
+import authRoutes from "./routes/auth.routes.js";
 
 dotenv.config();
 
@@ -38,6 +39,8 @@ app.use(
     },
   }),
 );
+
+app.use("/api/auth", authRoutes);
 
 app.get("/", (req, res) => {
   res.json({
