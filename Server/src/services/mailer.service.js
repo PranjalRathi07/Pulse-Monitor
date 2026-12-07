@@ -74,7 +74,7 @@ export async function sendRecoveryAlert({
       `URL: ${url}`,
       `Status: UP`,
       `Total Downtime: ${duration}`,
-      `Recovered At: ${new Date(resolveAt).toISOString()}`,
+      `Recovered At: ${new Date(resolvedAt).toISOString()}`,
     ].join("\n"),
   });
   return true;

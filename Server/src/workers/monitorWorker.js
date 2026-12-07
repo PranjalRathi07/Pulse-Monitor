@@ -93,6 +93,124 @@ async function processMonitor(monitor) {
          RETURNING *`,
         [monitor.id],
       );
+
+      if (resolvedRes.rows[0]) {
+        alertToSend = { type: "recovery", incident: resolvedRes.rows[0] };
+      }
+    } else {
+      const nextFailures = monitor.consecutive_failures + 1;
+      const nextStatus =
+        nextFailures >= FAILURE_THRESHOLD ? "down" : monitor.current_status;
+
+      await client.query(
+        `UPDATE monitors
+         SET current_status = $1,
+             consecutive_failures = $2,
+             last_checked_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $3`,
+        [nextStatus, nextFailures, monitor.id],
+      );
+
+      if (nextFailures >= FAILURE_THRESHOLD) {
+        const openedRes = await client.query(
+          `INSERT INTO incidents (monitor_id, cause)
+           VALUES ($1, $2)
+           ON CONFLICT (monitor_id) WHERE resolved_at IS NULL DO NOTHING
+           RETURNING *`,
+          [monitor.id, result.errorMessage],
+        );
+
+        if (openedRes.rows[0]) {
+          alertToSend = { type: "down", incident: openedRes.rows[0] };
+        }
+      }
     }
-  } catch (err) {}
+
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error(`Worker DB error for monitor ${monitor.id}:`, err);
+    return;
+  } finally {
+    client.release();
+  }
+
+  // send email after commit
+  try {
+    if (alertToSend?.type === "down") {
+      const sent = await sendDownAlert({
+        to: recipient,
+        monitorName: monitor.name,
+        url: monitor.url,
+        cause: alertToSend.incident.cause,
+        startedAt: alertToSend.incident.started_at,
+      });
+      if (sent) {
+        await pool.query(
+          `UPDATE incidents SET notified_down = TRUE WHERE id = $1`,
+          [alertToSend.incident.id],
+        );
+      }
+    } else if (alertToSend?.type === "recovery") {
+      const sent = await sendRecoveryAlert({
+        to: recipient,
+        monitorName: monitor.name,
+        url: monitor.url,
+        startedAt: alertToSend.incident.started_at,
+        resolvedAt: alertToSend.incident.resolved_at,
+      });
+
+      if (sent) {
+        await pool.query(
+          `UPDATE incidents SET notified_up = TRUE WHERE id = $1`,
+          [alertToSend.incident.id],
+        );
+      }
+    }
+  } catch (err) {
+    console.error(`Alert email error for monitor ${monitor.id}:`, err.message);
+  }
+}
+
+async function runTrick() {
+  if (isTickingRunning) return;
+  isTickingRunning = true;
+
+  try {
+    const { rows: dueMonitors } = await pool.query(
+      `SELECT m.*, u.email AS owner_email
+       FROM monitors m
+       JOIN users u ON u.id = m.user_id
+       WHERE m.is_active = TRUE
+         AND (
+           m.last_checked_at IS NULL
+           OR m.last_checked_at + (m.interval_seconds * INTERVAL '1 second') <= NOW()
+         )`,
+    );
+
+    for (let i = 0; i < dueMonitors.length; i += BATCH_SIZE) {
+      const batch = dueMonitors.slice(i, i + BATCH_SIZE);
+
+      await Promise.allSettled(batch.map(processMonitor));
+    }
+  } catch (err) {
+    console.error("Monitor worker trick error:", err);
+  } finally {
+    isTickingRunning = false;
+  }
+}
+
+export function startMonitorWorker() {
+  if (timerId) return;
+  runTrick();
+  timerId = setInterval(runTrick, TICK_INTERVAL_MS);
+  console.log("Monitor worker started");
+}
+
+export function stopMonitorWorker() {
+  if (!timerId) return;
+  clearInterval(timerId);
+  timerId = null;
+  console.log("Monitor worker stopped");
 }
