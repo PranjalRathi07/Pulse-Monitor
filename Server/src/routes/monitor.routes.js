@@ -89,7 +89,7 @@ router.get("/", async (req, res) => {
 
     return res.json({
       success: true,
-      monitor: rows,
+      monitors: rows,
     });
   } catch (err) {
     console.error("List monitors error:", err);

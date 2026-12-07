@@ -12,26 +12,35 @@
 
 ### Current Folder & File Map
 - `Server/server.js` — Server entry point; verifies PostgreSQL connectivity (`SELECT 1`) before starting HTTP listener on `PORT` (default `5000`).
-- `Server/src/app.js` — Express app setup: CORS (`credentials: true`), JSON body parser, PostgreSQL-backed `express-session` (`pulse.sid`), mounts `/api/auth`.
+- `Server/src/app.js` — Express app setup: CORS (`credentials: true`), JSON body parser, PostgreSQL-backed `express-session` (`pulse.sid`), mounts `/api/auth` and `/api/monitors`.
 - `Server/src/config/db.js` — Shared `pg.Pool` instance reading `DATABASE_URL` from `Server/.env`.
 - `Server/src/middleware/auth.validator.js` — Zod v4 schemas (`registerSchema`, `loginSchema`) with email trimming/lowercasing.
+- `Server/src/middleware/monitor.validator.js` — Zod v4 schemas (`createMonitorSchema`, `updateMonitorSchema`) with HTTP/HTTPS + SSRF URL checks.
 - `Server/src/middleware/requireAuth.js` — Session guard checking `req.session?.userId`.
 - `Server/src/routes/auth.routes.js` — Stateful auth endpoints (`POST /register`, `POST /login`, `POST /logout`, `GET /me`).
+- `Server/src/routes/monitor.routes.js` — Protected monitor CRUD + 24h/7d/30d uptime stats, recent checks, and incident history endpoints.
 - `Server/db/migrations/` — `dbmate` SQL migrations for `users`, `session`, `monitors`, `monitor_checks`, and `incidents`.
 - `Client/src/` — Initial React + Vite + Tailwind starter shell (UI not built yet).
 
 ### Current Implementation Status
 - [x] **Step 1 — Database Schema & Migrations:** All 5 migrations applied to PostgreSQL.
 - [x] **Step 2 — Stateful Authentication:** Implemented, fixed (`/register` parameter array), and mounted at `/api/auth` (`e162aef`).
-- [ ] **Step 3 — Monitors CRUD & Stats API:** In progress.
-- [ ] **Step 4 — Background Uptime Worker & Email Alerts:** Pending.
+- [x] **Step 3 — Monitors CRUD & Stats API:** Validator, CRUD + stats routes, and `/api/monitors` mount implemented (`eb8cd10`, `e2a2f96`).
+- [ ] **Step 4 — Background Uptime Worker & Email Alerts:** In progress.
 - [ ] **Step 5 — React Dashboard UI:** Pending.
 
 ---
 
 ## 2. Change Log (Newest First)
 
-### [2026-12-03] — Auth Routes Fixed & Committed (`Manual` — commit `e162aef`)
+### [2026-12-06] — Monitors CRUD & Stats API Implemented (`Manual` — commits `eb8cd10`, `e2a2f96`)
+- **Summary:** Built monitor validation with SSRF protection, implemented protected monitor CRUD + uptime/latency/incident stats routes, and mounted `/api/monitors` in `Server/src/app.js`.
+- **Files Changed:**
+  - `Server/src/middleware/monitor.validator.js` *(created)*: Added `createMonitorSchema`, `updateMonitorSchema`, and `isAllowedMonitorUrl` (blocks private/local IPs in production).
+  - `Server/src/routes/monitor.routes.js` *(created)*: Added `POST /`, `GET /` (with 24h uptime & avg response time), `GET /:id` (24h/7d/30d stats, last 50 checks, last 20 incidents with duration), `PATCH /:id` (whitelisted updates), and `DELETE /:id` scoped by `req.session.userId`.
+  - `Server/src/app.js` *(modified)*: Mounted `monitorRoutes` at `/api/monitors`.
+
+---
 - **Summary:** Fixed parameter array in `POST /register` (`[name, email, passwordHash]`), mounted `/api/auth` in `Server/src/app.js`, and committed `AUDIT_LOG.md`.
 - **Files Changed:**
   - `Server/src/routes/auth.routes.js` *(modified)*: Fixed line 39 query parameter array and finalized `/register`, `/login`, `/logout`, `/me`.
