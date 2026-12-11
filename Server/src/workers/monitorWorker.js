@@ -1,15 +1,14 @@
 import pool from "../config/db.js";
+import { Worker } from "bullmq";
+import { redisConnection, monitorQueue } from "../config/queue.js";
 import {
   sendDownAlert,
   sendRecoveryAlert,
 } from "../services/mailer.service.js";
 
-const TICK_INTERVAL_MS = 10_000;
-const BATCH_SIZE = 5;
 const FAILURE_THRESHOLD = 2;
 
-let timerId = null;
-let isTickingRunning = false;
+let worker = null;
 
 async function pingTarget(monitor) {
   const controller = new AbortController();
@@ -173,44 +172,54 @@ async function processMonitor(monitor) {
   }
 }
 
-async function runTrick() {
-  if (isTickingRunning) return;
-  isTickingRunning = true;
+export async function syncMonitorSchedules() {
+  const { rows } = await pool.query(
+    `SELECT id, interval_seconds FROM monitors WHERE is_active = TRUE`,
+  );
 
-  try {
-    const { rows: dueMonitors } = await pool.query(
-      `SELECT m.*, u.email AS owner_email
-       FROM monitors m
-       JOIN users u ON u.id = m.user_id
-       WHERE m.is_active = TRUE
-         AND (
-           m.last_checked_at IS NULL
-           OR m.last_checked_at + (m.interval_seconds * INTERVAL '1 second') <= NOW()
-         )`,
-    );
-
-    for (let i = 0; i < dueMonitors.length; i += BATCH_SIZE) {
-      const batch = dueMonitors.slice(i, i + BATCH_SIZE);
-
-      await Promise.allSettled(batch.map(processMonitor));
-    }
-  } catch (err) {
-    console.error("Monitor worker trick error:", err);
-  } finally {
-    isTickingRunning = false;
-  }
+  await Promise.all(
+    rows.map((m) =>
+      monitorQueue.upsertJobScheduler(
+        `monitor-${m.id}`,
+        { every: m.interval_seconds * 1000 },
+        { name: "check-monitor", data: { monitorId: m.id } },
+      ),
+    ),
+  );
 }
 
-export function startMonitorWorker() {
-  if (timerId) return;
-  runTrick();
-  timerId = setInterval(runTrick, TICK_INTERVAL_MS);
-  console.log("Monitor worker started");
+export async function startMonitorWorker() {
+  if (worker) return;
+  await syncMonitorSchedules();
+
+  worker = new Worker(
+    "monitor-checks",
+    async (job) => {
+      const { rows } = await pool.query(
+        `SELECT m.*, u.email AS owner_email
+         FROM monitors m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.id = $1 AND m.is_active = TRUE`,
+        [job.data.monitorId],
+      );
+      if (rows[0]) {
+        await processMonitor(rows[0]);
+      }
+    },
+    {
+      connection: redisConnection,
+      concurrency: 20,
+    },
+  );
+
+  worker.on("failed", (job, err) => {
+    console.error(`Job ${job?.id} failed:`, err.message);
+  });
 }
 
-export function stopMonitorWorker() {
-  if (!timerId) return;
-  clearInterval(timerId);
-  timerId = null;
-  console.log("Monitor worker stopped");
+export async function stopMonitorWorker() {
+  if (worker) await worker.close();
+  await monitorQueue.close();
+  await redisConnection.quit();
+  worker = null;
 }

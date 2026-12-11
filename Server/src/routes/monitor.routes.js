@@ -5,6 +5,7 @@ import {
   createMonitorSchema,
   updateMonitorSchema,
 } from "../middleware/monitor.validator.js";
+import { monitorQueue } from "../config/queue.js";
 
 const router = Router();
 
@@ -13,6 +14,19 @@ router.use(requireAuth);
 function parseId(param) {
   const id = Number(param);
   return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+async function syncMonitorSchedule(monitor) {
+  const schedulerId = `monitor-${monitor.id}`;
+  if (monitor.is_active) {
+    await monitorQueue.upsertJobScheduler(
+      schedulerId,
+      { every: monitor.interval_seconds * 1000 },
+      { name: "check-monitor", data: { monitorId: monitor.id } },
+    );
+  } else {
+    await monitorQueue.removeJobScheduler(schedulerId);
+  }
 }
 
 //POST create Monitor
@@ -54,10 +68,14 @@ router.post("/", async (req, res) => {
         is_active,
       ],
     );
+    const monitor = rows[0];
+    if (monitor.is_active) {
+      await syncMonitorSchedule(monitor);
+    }
 
     return res.status(201).json({
       success: true,
-      monitor: rows[0],
+      monitor,
     });
   } catch (err) {
     console.error("Create monitor error:", err);
@@ -244,6 +262,8 @@ router.patch("/:id", async (req, res) => {
         message: "Monitor not found",
       });
     }
+    const monitor = rows[0];
+    await syncMonitorSchedule(monitor);
 
     return res.json({
       success: true,
@@ -282,6 +302,7 @@ router.delete("/:id", async (req, res) => {
         message: "Monitor not found",
       });
     }
+    await monitorQueue.removeJobScheduler(`monitor-${monitorId}`);
 
     return res.json({
       success: true,
