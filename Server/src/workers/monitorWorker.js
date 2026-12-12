@@ -1,6 +1,10 @@
 import pool from "../config/db.js";
 import { Worker } from "bullmq";
-import { redisConnection, monitorQueue } from "../config/queue.js";
+import {
+  redisConnection,
+  monitorQueue,
+  syncMonitorSchedule,
+} from "../config/queue.js";
 import {
   sendDownAlert,
   sendRecoveryAlert,
@@ -174,18 +178,10 @@ async function processMonitor(monitor) {
 
 export async function syncMonitorSchedules() {
   const { rows } = await pool.query(
-    `SELECT id, interval_seconds FROM monitors WHERE is_active = TRUE`,
+    `SELECT id, interval_seconds, is_active FROM monitors WHERE is_active = TRUE`,
   );
 
-  await Promise.all(
-    rows.map((m) =>
-      monitorQueue.upsertJobScheduler(
-        `monitor-${m.id}`,
-        { every: m.interval_seconds * 1000 },
-        { name: "check-monitor", data: { monitorId: m.id } },
-      ),
-    ),
-  );
+  await Promise.all(rows.map((m) => syncMonitorSchedule(m)));
 }
 
 export async function startMonitorWorker() {
@@ -209,6 +205,10 @@ export async function startMonitorWorker() {
     {
       connection: redisConnection,
       concurrency: 20,
+      limiter: {
+        max: 50,
+        duration: 1000,
+      },
     },
   );
 

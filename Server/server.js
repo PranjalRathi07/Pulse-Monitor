@@ -13,9 +13,10 @@ async function startServer() {
     await pool.query("SELECT 1");
     console.log("db connected");
 
+    await startMonitorWorker();
+
     server = app.listen(PORT, () => {
       console.log(`running on port ${PORT}`);
-      startMonitorWorker();
     });
   } catch (err) {
     console.log("Failed to connect db", err.message);
@@ -23,7 +24,7 @@ async function startServer() {
   }
 
   async function shutdown() {
-    stopMonitorWorker();
+    await stopMonitorWorker();
     server.close(async () => {
       await pool.end();
       process.exit(0);

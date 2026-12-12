@@ -5,7 +5,7 @@ import {
   createMonitorSchema,
   updateMonitorSchema,
 } from "../middleware/monitor.validator.js";
-import { monitorQueue } from "../config/queue.js";
+import { monitorQueue, syncMonitorSchedule } from "../config/queue.js";
 
 const router = Router();
 
@@ -14,19 +14,6 @@ router.use(requireAuth);
 function parseId(param) {
   const id = Number(param);
   return Number.isInteger(id) && id > 0 ? id : null;
-}
-
-async function syncMonitorSchedule(monitor) {
-  const schedulerId = `monitor-${monitor.id}`;
-  if (monitor.is_active) {
-    await monitorQueue.upsertJobScheduler(
-      schedulerId,
-      { every: monitor.interval_seconds * 1000 },
-      { name: "check-monitor", data: { monitorId: monitor.id } },
-    );
-  } else {
-    await monitorQueue.removeJobScheduler(schedulerId);
-  }
 }
 
 //POST create Monitor

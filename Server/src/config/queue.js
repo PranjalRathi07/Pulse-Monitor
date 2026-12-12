@@ -16,3 +16,25 @@ export const monitorQueue = new Queue("monitor-checks", {
     removeOnFail: 500,
   },
 });
+
+export function getMonitorOffsetMs(monitorId, everyMs) {
+  return 1 + ((monitorId * 997) % Math.max(1, everyMs - 1));
+}
+
+export async function syncMonitorSchedule(monitor) {
+  const schedulerId = `monitor-${monitor.id}`;
+
+  if (!monitor.is_active) {
+    await monitorQueue.removeJobScheduler(schedulerId);
+    return;
+  }
+
+  const everyMs = monitor.interval_seconds * 1000;
+  const offset = getMonitorOffsetMs(monitor.id, everyMs);
+
+  await monitorQueue.upsertJobScheduler(
+    schedulerId,
+    { every: everyMs, offset },
+    { name: "check-monitor", data: { monitorId: monitor.id } },
+  );
+}
