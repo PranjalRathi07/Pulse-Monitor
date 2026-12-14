@@ -1,4 +1,5 @@
 import IORedis from "ioredis";
+import pool from "./db.js";
 import { Queue } from "bullmq";
 
 export const redisConnection = new IORedis(
@@ -37,4 +38,12 @@ export async function syncMonitorSchedule(monitor) {
     { every: everyMs, offset },
     { name: "check-monitor", data: { monitorId: monitor.id } },
   );
+}
+
+export async function syncMonitorSchedules() {
+  const { rows } = await pool.query(
+    `SELECT id, interval_seconds, is_active FROM monitors WHERE is_active = TRUE`,
+  );
+
+  await Promise.all(rows.map((m) => syncMonitorSchedule(m)));
 }

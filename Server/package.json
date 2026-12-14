@@ -11,7 +11,9 @@
     "dev": "nodemon server.js",
     "migrate:up": "dbmate up",
     "migrate:down": "dbmate down",
-    "migrate:status": "dbmate status"
+    "migrate:status": "dbmate status",
+    "worker:start": "node worker.js",
+    "worker:dev": "nodemon worker.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

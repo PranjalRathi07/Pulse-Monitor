@@ -1,9 +1,10 @@
 import app from "./src/app.js";
 import pool from "./src/config/db.js";
 import {
-  startMonitorWorker,
-  stopMonitorWorker,
-} from "./src/workers/monitorWorker.js";
+  monitorQueue,
+  redisConnection,
+  syncMonitorSchedules,
+} from "./src/config/queue.js";
 
 const PORT = process.env.PORT || 5000;
 
@@ -13,7 +14,7 @@ async function startServer() {
     await pool.query("SELECT 1");
     console.log("db connected");
 
-    await startMonitorWorker();
+    await syncMonitorSchedules();
 
     server = app.listen(PORT, () => {
       console.log(`running on port ${PORT}`);
@@ -24,8 +25,9 @@ async function startServer() {
   }
 
   async function shutdown() {
-    await stopMonitorWorker();
     server.close(async () => {
+      await monitorQueue.close();
+      await redisConnection.quit();
       await pool.end();
       process.exit(0);
     });

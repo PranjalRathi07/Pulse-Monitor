@@ -1,10 +1,6 @@
 import pool from "../config/db.js";
 import { Worker } from "bullmq";
-import {
-  redisConnection,
-  monitorQueue,
-  syncMonitorSchedule,
-} from "../config/queue.js";
+import { redisConnection } from "../config/queue.js";
 import {
   sendDownAlert,
   sendRecoveryAlert,
@@ -35,7 +31,7 @@ async function pingTarget(monitor) {
       responseTimeMs,
       errorMessage: isUp
         ? null
-        : `Expected status ${monitor.expected_status}, got${response.status}`,
+        : `Expected status ${monitor.expected_status}, got ${response.status}`,
     };
   } catch (err) {
     const responseTimeMs = Math.round(performance.now() - start);
@@ -176,17 +172,10 @@ async function processMonitor(monitor) {
   }
 }
 
-export async function syncMonitorSchedules() {
-  const { rows } = await pool.query(
-    `SELECT id, interval_seconds, is_active FROM monitors WHERE is_active = TRUE`,
-  );
-
-  await Promise.all(rows.map((m) => syncMonitorSchedule(m)));
-}
-
 export async function startMonitorWorker() {
   if (worker) return;
-  await syncMonitorSchedules();
+
+  const WORKER_CONCURRENCY = Number(process.env.WORKER_CONCURRENCY || 50);
 
   worker = new Worker(
     "monitor-checks",
@@ -204,11 +193,7 @@ export async function startMonitorWorker() {
     },
     {
       connection: redisConnection,
-      concurrency: 20,
-      limiter: {
-        max: 50,
-        duration: 1000,
-      },
+      concurrency: WORKER_CONCURRENCY,
     },
   );
 
@@ -219,7 +204,6 @@ export async function startMonitorWorker() {
 
 export async function stopMonitorWorker() {
   if (worker) await worker.close();
-  await monitorQueue.close();
   await redisConnection.quit();
   worker = null;
 }

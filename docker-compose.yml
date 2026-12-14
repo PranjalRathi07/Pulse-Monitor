@@ -1,0 +1,28 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api:
+    build: ./Server
+    command: node server.js
+    env_file: ./Server/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      PG_POOL_MAX: 15
+    ports:
+      - "5000:5000"
+    depends_on:
+      - redis
+
+  worker:
+    build: ./Server
+    command: node worker.js
+    env_file: ./Server/.env
+    environment:
+      REDIS_URL: redis://redis:6379
+      WORKER_CONCURRENCY: 75
+      PG_POOL_MAX: 20
+    depends_on:
+      - redis
