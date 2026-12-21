@@ -5,8 +5,14 @@ import {
   sendDownAlert,
   sendRecoveryAlert,
 } from "../services/mailer.service.js";
+import { randomUUID } from "node:crypto";
 
 const FAILURE_THRESHOLD = 2;
+
+const RELEASE_LOCK_LUA = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1])
+else 
+  return 0
+end`;
 
 let worker = null;
 
@@ -61,6 +67,20 @@ async function processMonitor(monitor) {
   try {
     await client.query("BEGIN");
 
+    const freshRes = await client.query(
+      `SELECT id, is_active, current_status,
+      consecutive_failures
+      FROM monitors
+      WHERE id = $1
+      FOR UPDATE`,
+      [monitor.id],
+    );
+    const freshMonitor = freshRes.rows[0];
+    if (!freshMonitor || !freshMonitor.is_active) {
+      await client.query("ROLLBACK");
+      return;
+    }
+
     await client.query(
       `INSERT INTO monitor_checks
          (monitor_id, is_up, status_code, response_time_ms, error_message)
@@ -97,9 +117,11 @@ async function processMonitor(monitor) {
         alertToSend = { type: "recovery", incident: resolvedRes.rows[0] };
       }
     } else {
-      const nextFailures = monitor.consecutive_failures + 1;
+      const nextFailures = freshMonitor.consecutive_failures + 1;
       const nextStatus =
-        nextFailures >= FAILURE_THRESHOLD ? "down" : monitor.current_status;
+        nextFailures >= FAILURE_THRESHOLD
+          ? "down"
+          : freshMonitor.current_status;
 
       await client.query(
         `UPDATE monitors
@@ -180,15 +202,36 @@ export async function startMonitorWorker() {
   worker = new Worker(
     "monitor-checks",
     async (job) => {
-      const { rows } = await pool.query(
-        `SELECT m.*, u.email AS owner_email
+      const monitorId = job.data.monitorId;
+      const lockKey = `monitor:lock:${monitorId}`;
+      const lockToken = randomUUID();
+
+      const acquired = await redisConnection.set(
+        lockKey,
+        lockToken,
+        "EX",
+        45,
+        "NX",
+      );
+
+      if (acquired !== "OK") {
+        console.log(`Skipping overlapping check for monitor ${monitorId}`);
+        return;
+      }
+
+      try {
+        const { rows } = await pool.query(
+          `SELECT m.*, u.email AS owner_email
          FROM monitors m
          JOIN users u ON u.id = m.user_id
          WHERE m.id = $1 AND m.is_active = TRUE`,
-        [job.data.monitorId],
-      );
-      if (rows[0]) {
-        await processMonitor(rows[0]);
+          [job.data.monitorId],
+        );
+        if (rows[0]) {
+          await processMonitor(rows[0]);
+        }
+      } finally {
+        await redisConnection.eval(RELEASE_LOCK_LUA, 1, lockKey, lockToken);
       }
     },
     {

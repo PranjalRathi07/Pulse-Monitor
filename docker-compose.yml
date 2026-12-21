@@ -11,6 +11,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       PG_POOL_MAX: 15
+      DATABASE_URL: postgresql://postgres:123456@localhost:5432/pulse_monitor?sslmode=disable
     ports:
       - "5000:5000"
     depends_on:
@@ -23,6 +24,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       WORKER_CONCURRENCY: 75
+      DATABASE_URL: postgresql://postgres:123456@localhost:5432/pulse_monitor?sslmode=disable
       PG_POOL_MAX: 20
     depends_on:
       - redis

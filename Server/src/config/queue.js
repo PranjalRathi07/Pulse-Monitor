@@ -41,9 +41,26 @@ export async function syncMonitorSchedule(monitor) {
 }
 
 export async function syncMonitorSchedules() {
-  const { rows } = await pool.query(
-    `SELECT id, interval_seconds, is_active FROM monitors WHERE is_active = TRUE`,
-  );
+  const lockKey = "pulse:sync_schedules_lock";
+  const acquired = await redisConnection.set(lockKey, "1", "EX", 30, "NX");
+  if (acquired !== "OK") return;
 
-  await Promise.all(rows.map((m) => syncMonitorSchedule(m)));
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, interval_seconds, is_active FROM monitors WHERE is_active = TRUE`,
+    );
+
+    const activeIds = new Set(rows.map((m) => `monitor-${m.id}`));
+
+    await Promise.all(rows.map((m) => syncMonitorSchedule(m)));
+
+    const existing = await monitorQueue.getJobSchedulers(0, -1);
+    const stale = existing.filter(
+      (s) => s.key.startsWith("monitor-") && !activeIds.has(s.key),
+    );
+
+    await Promise.all(stale.map((s) => monitorQueue.removeJobScheduler(s.key)));
+  } finally {
+    await redisConnection.del(lockKey);
+  }
 }
