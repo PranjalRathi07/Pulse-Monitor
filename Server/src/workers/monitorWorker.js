@@ -6,6 +6,11 @@ import {
   sendRecoveryAlert,
 } from "../services/mailer.service.js";
 import { randomUUID } from "node:crypto";
+import {
+  enqueueCheck,
+  startCheckBuffer,
+  stopCheckBuffer,
+} from "../services/checkBuffer.service.js";
 
 const FAILURE_THRESHOLD = 2;
 
@@ -81,19 +86,6 @@ async function processMonitor(monitor) {
       return;
     }
 
-    await client.query(
-      `INSERT INTO monitor_checks
-         (monitor_id, is_up, status_code, response_time_ms, error_message)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [
-        monitor.id,
-        result.isUp,
-        result.statusCode,
-        result.responseTimeMs,
-        result.errorMessage,
-      ],
-    );
-
     if (result.isUp) {
       await client.query(
         `UPDATE monitors
@@ -149,6 +141,15 @@ async function processMonitor(monitor) {
     }
 
     await client.query("COMMIT");
+
+    enqueueCheck({
+      monitorId: monitor.id,
+      isUp: result.isUp,
+      statusCode: result.statusCode,
+      responseTimeMs: result.responseTimeMs,
+      errorMessage: result.errorMessage,
+      checkedAt: new Date(),
+    });
   } catch (err) {
     await client.query("ROLLBACK");
     console.error(`Worker DB error for monitor ${monitor.id}:`, err);
@@ -196,6 +197,8 @@ async function processMonitor(monitor) {
 
 export async function startMonitorWorker() {
   if (worker) return;
+
+  startCheckBuffer();
 
   const WORKER_CONCURRENCY = Number(process.env.WORKER_CONCURRENCY || 50);
 
@@ -247,6 +250,7 @@ export async function startMonitorWorker() {
 
 export async function stopMonitorWorker() {
   if (worker) await worker.close();
+  await stopCheckBuffer();
   await redisConnection.quit();
   worker = null;
 }
